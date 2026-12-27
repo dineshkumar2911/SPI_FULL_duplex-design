@@ -114,6 +114,119 @@ Expected reception:
 - Multiple Slave selection.
 - Programmable clock divider.
 - Integration with SPI peripheral devices.
+   # SPI Full-Duplex Master and Slave
+
+Verilog implementation of an SPI master and slave (mode 0, MSB first).
+
+## Specifications
+| Parameter | Value |
+|---|---|
+| System clock | 50 MHz |
+| SPI clock | 5 MHz |
+| Data width | 8 bits |
+| Mode | 0 (CPOL = 0, CPHA = 0) |
+
+## Files
+- `spi_master.v`: SPI master
+- `spi_slave.v`: SPI slave
+- `spi_duplex_tb.v`: full-duplex testbench
+
+## System architecture
+```mermaid
+flowchart LR
+    HOST["clk, reset, start,<br>master_tx_data[7:0]"]:::io --> M["spi_master"]:::ctrl
+    M -->|sclk| S["spi_slave"]:::blk
+    M -->|mosi| S
+    M -->|cs_n| S
+    S -->|miso| M
+    M --> MO["master_rx_data[7:0],<br>busy, done"]:::io
+    SI["slave_tx_data[7:0], reset"]:::io --> S
+    S --> SO["slave_rx_data[7:0],<br>rx_valid"]:::io
+    classDef io fill:#FFE0B2,stroke:#E65100,color:#000
+    classDef ctrl fill:#D1C4E9,stroke:#4527A0,color:#000
+    classDef blk fill:#BBDEFB,stroke:#0D47A1,color:#000
+```
+
+## Master architecture
+```mermaid
+flowchart LR
+    IN["clk, reset, start"]:::io --> CTRL
+    TXD["tx_data[7:0]"]:::io --> TXS
+    MISO["miso"]:::io --> RXS
+    subgraph MASTER["spi_master"]
+        CTRL["Control logic"]:::ctrl
+        DIV["Clock divider"]:::blk
+        CNT["Bit counter"]:::blk
+        TXS["TX shift register"]:::blk
+        RXS["RX shift register"]:::blk
+        CTRL <--> DIV
+        CTRL <--> CNT
+        CTRL --> TXS
+        CTRL --> RXS
+    end
+    CTRL --> OUT["sclk, cs_n,<br>busy, done"]:::io
+    TXS --> MOSI["mosi"]:::io
+    RXS --> RXD["rx_data[7:0]"]:::io
+    classDef io fill:#FFE0B2,stroke:#E65100,color:#000
+    classDef ctrl fill:#D1C4E9,stroke:#4527A0,color:#000
+    classDef blk fill:#BBDEFB,stroke:#0D47A1,color:#000
+```
+
+## Master operation (state view)
+The master has no explicit state register. These states follow `busy` and `sclk`.
+
+```mermaid
+flowchart LR
+    I((IDLE)):::idle -->|"start = 1"| L((SCLK<br>LOW)):::start
+    L -->|"5 clocks: sample miso"| H((SCLK<br>HIGH)):::data
+    H -->|"5 clocks: next mosi bit"| L
+    H -->|"8th bit: done = 1"| I
+    classDef idle fill:#CFD8DC,stroke:#37474F,color:#000
+    classDef start fill:#FFF59D,stroke:#F57F17,color:#000
+    classDef data fill:#C8E6C9,stroke:#1B5E20,color:#000
+```
+
+## Slave architecture
+```mermaid
+flowchart LR
+    MOSI["mosi"]:::io --> SH
+    CLK["sclk, cs_n, reset"]:::io --> RC
+    CLK --> TC
+    TXD["tx_data[7:0]"]:::io --> MUX
+    subgraph SLAVE["spi_slave"]
+        SH["RX shift register<br>(rising sclk)"]:::blk
+        RC["RX bit counter<br>(rising sclk)"]:::ctrl
+        REG["rx_data and rx_valid registers"]:::blk
+        TC["TX bit counter<br>(falling sclk)"]:::ctrl
+        MUX["Bit select multiplexer<br>with tri-state"]:::blk
+        SH --> REG
+        RC -->|"8th bit"| REG
+        TC --> MUX
+    end
+    REG --> OUT["rx_data[7:0], rx_valid"]:::io
+    MUX --> MISO["miso"]:::io
+    classDef io fill:#FFE0B2,stroke:#E65100,color:#000
+    classDef ctrl fill:#D1C4E9,stroke:#4527A0,color:#000
+    classDef blk fill:#BBDEFB,stroke:#0D47A1,color:#000
+```
+
+## Slave operation (state view)
+The slave has no explicit state register. These states follow its counters and `cs_n`.
+
+```mermaid
+flowchart LR
+    I((IDLE)):::idle -->|"cs_n = 0"| T((TRANSFER)):::data
+    T -->|"bits 1 to 7"| T
+    T -->|"8th rising edge"| D((BYTE<br>DONE)):::stop
+    D -->|"cs_n = 1"| I
+    T -->|"cs_n = 1 (abort)"| I
+    classDef idle fill:#CFD8DC,stroke:#37474F,color:#000
+    classDef data fill:#C8E6C9,stroke:#1B5E20,color:#000
+    classDef stop fill:#FFCDD2,stroke:#B71C1C,color:#000
+```
+
+## Author
+Dinesh Kumar S
 
 ## Author
 
